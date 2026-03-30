@@ -8,27 +8,66 @@ profile:
 
 search:
   titles:                                # target job titles (any match triggers inclusion)
-    - "Software Engineer"
-    - "Senior Software Engineer"
-  keywords:                              # additional keywords to filter on
-    - ""
-  locations:                             # job locations to search (use "Remote" for remote roles)
+    - "Product Manager"
+    - "Senior Product Manager"
+    - "Program Manager"
+    - "Technical Program Manager"
+    - "Senior Program Manager"
+  keywords:                              # additional keywords to boost scoring
+    - "product management"
+    - "roadmap"
+    - "agile"
+    - "cross-functional"
+  locations:                             # job locations to search
     - "Remote"
+    - "San Francisco, CA"
+    - "New York, NY"
+    - "Seattle, WA"
+  remote_preference: "remote"            # remote | hybrid | onsite
+  experience_level: "senior"            # junior | mid | senior | staff
   exclude_keywords:                      # roles containing these keywords will be skipped
-    - "C++ only"
     - "clearance required"
-  sources:                               # job boards to query (TBD based on available integrations)
-    - linkedin
+    - "security clearance"
+    - "defense"
+  sources:                               # job boards: indeed | linkedin | glassdoor | zip_recruiter | google
     - indeed
+    - linkedin
+  # Optional: Lever/Greenhouse company slugs to fetch directly from their hiring APIs.
+  # Leave empty to skip. Example: ["stripe", "netflix", "figma"]
+  lever_companies: []
+  greenhouse_companies: []
 
 filters:
   min_salary: null                       # e.g. 120000 (annual, USD); null to disable
-  max_applications_per_run: 10           # cap per run to avoid overwhelming the pipeline
+  max_applications_per_run: 20           # cap per run to avoid overwhelming the pipeline
   require_easy_apply: false              # only include roles with one-click/easy apply
+  hours_old: 168                         # only jobs posted within this many hours (168 = 1 week)
+  results_per_search: 15                 # max results per title/source combination
+
+llm:
+  # --- Local vLLM (future use) ---
+  # When you have vLLM running locally, set routing values to "local" and fill these in.
+  local_url: "http://localhost:8000/v1"
+  local_model: "meta-llama/Llama-3.1-8B-Instruct"
+
+  # --- Cloud provider (active) ---
+  cloud_provider: "anthropic"            # "anthropic" | "openai"
+  cloud_api_key_env: "ANTHROPIC_API_KEY" # name of the env var holding your API key
+  cloud_model: "claude-haiku-4-5-20251001"  # fast + cheap for scoring
+  cloud_base_url: null                   # override for OpenAI-compatible cloud endpoints
+
+  # --- Routing rules ---
+  # Set to "local" when your vLLM instance is running; "cloud" uses the cloud provider above.
+  routing:
+    scoring: "cloud"
+    parsing: "cloud"
+    extraction: "cloud"
+    resume_tailoring: "cloud"
+    cover_letter: "cloud"
+    complex_reasoning: "cloud"
 
 resume_tailoring:
   enabled: true
-  model: "claude-haiku-4-5-20251001"     # cheaper model for high-volume tailoring
   max_changes: "moderate"                # conservative | moderate | aggressive
 
 application:
