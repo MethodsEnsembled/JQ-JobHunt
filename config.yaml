@@ -1,0 +1,36 @@
+# JQ-JobHunt Configuration
+# Edit this file to match your job search criteria and preferences.
+
+profile:
+  resume_path: resumes/base_resume.pdf   # path to your base resume
+  name: ""
+  location: ""                           # e.g. "Seattle, WA" or "Remote"
+
+search:
+  titles:                                # target job titles (any match triggers inclusion)
+    - "Software Engineer"
+    - "Senior Software Engineer"
+  keywords:                              # additional keywords to filter on
+    - ""
+  locations:                             # job locations to search (use "Remote" for remote roles)
+    - "Remote"
+  exclude_keywords:                      # roles containing these keywords will be skipped
+    - "C++ only"
+    - "clearance required"
+  sources:                               # job boards to query (TBD based on available integrations)
+    - linkedin
+    - indeed
+
+filters:
+  min_salary: null                       # e.g. 120000 (annual, USD); null to disable
+  max_applications_per_run: 10           # cap per run to avoid overwhelming the pipeline
+  require_easy_apply: false              # only include roles with one-click/easy apply
+
+resume_tailoring:
+  enabled: true
+  model: "claude-haiku-4-5-20251001"     # cheaper model for high-volume tailoring
+  max_changes: "moderate"                # conservative | moderate | aggressive
+
+application:
+  auto_approve: false                    # NEVER set to true — always require human sign-off
+  dry_run: true                          # default to dry run; set false when ready to apply

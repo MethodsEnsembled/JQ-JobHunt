@@ -1,0 +1,35 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "jq-jobhunt"
+version = "0.1.0"
+description = "Agentic job application assistant with human-in-the-loop approval"
+requires-python = ">=3.11"
+dependencies = [
+    # TBD after tech stack research
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "pytest-cov",
+    "ruff",
+]
+
+[project.scripts]
+jq-jobhunt = "jq_jobhunt.__main__:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/jq_jobhunt"]
+
+[tool.ruff]
+src = ["src"]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
