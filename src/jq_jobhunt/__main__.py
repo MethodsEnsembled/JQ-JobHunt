@@ -20,7 +20,6 @@ def main() -> None:
     console.print("[bold blue]JQ-JobHunt v0[/bold blue] — Job Search & Proposal Engine")
     console.print()
 
-    # Locate config.yaml: try CWD first, then the repo root relative to this file
     config_path = _find_config()
     if config_path is None:
         console.print(
@@ -31,11 +30,18 @@ def main() -> None:
 
     console.print(f"Config: [cyan]{config_path.resolve()}[/cyan]")
 
-    # Load config
     from .config import load_config
     config = load_config(config_path)
 
-    # Report LLM status
+    if config.current_title or config.current_company:
+        console.print(
+            f"Profile: [cyan]{config.current_title}[/cyan]"
+            + (f" @ [cyan]{config.current_company}[/cyan]" if config.current_company else "")
+            + (f" ({config.current_level})" if config.current_level else "")
+            + (f" — [dim]{config.location}[/dim]" if config.location else "")
+        )
+
+    # LLM status
     from .llm_router import LLMRouter
     router = LLMRouter(config.llm)
     cloud_ok = router.cloud_available()
@@ -43,69 +49,77 @@ def main() -> None:
 
     if cloud_ok:
         console.print(
-            f"LLM: [green]cloud[/green] ({config.llm.cloud_provider} / {config.llm.cloud_model})"
+            f"LLM: [green]cloud[/green] "
+            f"({config.llm.cloud_provider} / {config.llm.cloud_model})"
         )
     elif local_ok:
         console.print(f"LLM: [green]local vLLM[/green] ({config.llm.local_url})")
     else:
         console.print(
             f"LLM: [yellow]unavailable[/yellow] "
-            f"(set [bold]{config.llm.cloud_api_key_env}[/bold] env var for cloud scoring) "
-            "— using keyword fallback"
+            f"(set [bold]{config.llm.cloud_api_key_env}[/bold] for cloud scoring) "
+            "— keyword fallback active"
         )
 
-    console.print()
+    if not config.searches:
+        console.print("[red]Error:[/red] No searches defined in config.yaml.")
+        sys.exit(1)
+
     console.print(
-        f"Searching: [cyan]{', '.join(config.search.titles)}[/cyan]"
+        f"\nRunning [bold]{len(config.searches)}[/bold] search"
+        f"{'es' if len(config.searches) != 1 else ''}:"
     )
-    console.print(
-        f"Locations: [cyan]{', '.join(config.search.locations)}[/cyan]"
-    )
-    console.print(
-        f"Sources:   [cyan]{', '.join(config.search.sources)}[/cyan]"
-    )
+    for s in config.searches:
+        console.print(f"  [dim]-[/dim] [cyan]{s.label}[/cyan] ({len(s.titles)} titles)")
     console.print()
 
-    # Search
+    # Run each search independently
     from .job_search import search_jobs
-    with console.status("[bold]Scraping job boards (this takes ~30–60 s)...[/bold]"):
-        listings = search_jobs(config)
-
-    if not listings:
-        console.print(
-            "[yellow]No listings found.[/yellow] "
-            "Try broadening titles, locations, or hours_old in config.yaml."
-        )
-        sys.exit(0)
-
-    console.print(f"Found [green]{len(listings)}[/green] listings.")
-
-    # Score & rank
-    with console.status("[bold]Scoring and ranking...[/bold]"):
-        from .scorer import rank_jobs
-        ranked = rank_jobs(listings, config)
-
-    # Cap to max_applications_per_run, then show top 2
-    cap = config.filters.max_applications_per_run
-    ranked = ranked[:cap]
-    top_2 = ranked[:2]
-
-    # Display proposals
+    from .scorer import rank_jobs
     from .proposals import print_proposals
-    print_proposals(top_2, console)
+
+    for search in config.searches:
+        console.rule(f"[bold]{search.label}[/bold]")
+        console.print(
+            f"  Titles:    [cyan]{', '.join(search.titles[:4])}"
+            f"{'...' if len(search.titles) > 4 else ''}[/cyan]"
+        )
+        console.print(f"  Locations: [cyan]{', '.join(search.locations[:4])}[/cyan]")
+        console.print(f"  Sources:   [cyan]{', '.join(search.sources)}[/cyan]")
+        console.print()
+
+        with console.status(f"[bold]Scraping job boards for '{search.label}'...[/bold]"):
+            listings = search_jobs(config, search)
+
+        if not listings:
+            console.print(
+                "  [yellow]No listings found.[/yellow] "
+                "Try broadening titles or hours_old in config.yaml."
+            )
+            console.print()
+            continue
+
+        console.print(f"  Found [green]{len(listings)}[/green] listings. Scoring...")
+
+        with console.status("[bold]Scoring and ranking...[/bold]"):
+            ranked = rank_jobs(listings, config, search)
+
+        # Apply per-run cap then take top_n
+        cap = config.filters.max_applications_per_run
+        ranked = ranked[:cap]
+        top_n = ranked[:search.top_n]
+
+        print_proposals(top_n, console, search_label=f"Top Picks — {search.label}")
 
 
 def _find_config() -> Path | None:
-    # 1. CWD
     p = Path("config.yaml")
     if p.exists():
         return p
-    # 2. Parent directories (up to 4 levels, handles running from src/ etc.)
     for parent in Path.cwd().parents[:4]:
         p = parent / "config.yaml"
         if p.exists():
             return p
-    # 3. Same directory as this file (repo root when installed as package)
     here = Path(__file__).parent
     for candidate in [here / "../../config.yaml", here / "../../../config.yaml"]:
         resolved = candidate.resolve()

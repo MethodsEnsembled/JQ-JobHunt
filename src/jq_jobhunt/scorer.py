@@ -2,6 +2,9 @@
 
 Primary: LLM-based scoring via the LLM router (cloud by default).
 Fallback: Keyword/heuristic scoring if LLM is unavailable or fails.
+
+Post-scoring: NYC location flagging — remote/CT-hybrid get a boost,
+NYC roles get tagged and lightly penalized (unless they're big-tech).
 """
 
 from __future__ import annotations
@@ -10,24 +13,26 @@ import json
 import logging
 import re
 
-from .config import AppConfig
+from .config import AppConfig, SearchConfig
 from .job_search import JobListing
 from .llm_router import LLMRouter
 
 logger = logging.getLogger(__name__)
 
+# Tags applied to listings
+TAG_NYC_COMMUTE = "NYC commute required"
+TAG_NYC_BIG_TECH = "NYC commute \u2014 Big Tech"
+TAG_REMOTE = "Remote"
+TAG_CT_HYBRID = "CT hybrid"
+
 _SCORE_PROMPT_SYSTEM = """\
-You are a job-match evaluator for a product/program management professional.
-Evaluate each job posting and return ONLY valid JSON — no prose, no markdown.
+You are a job-match evaluator. Evaluate the job posting against the candidate profile
+and return ONLY valid JSON — no prose, no markdown.
 """
 
 _SCORE_PROMPT_TEMPLATE = """\
-Profile:
-- Target roles: {titles}
-- Experience level: {experience_level}
-- Location preferences: {locations}
-- Remote preference: {remote_preference}
-- Keywords of interest: {keywords}
+Candidate profile and search context:
+{scoring_context}
 
 Job Posting:
 Title: {title}
@@ -36,32 +41,40 @@ Location: {location}
 Description (first 2000 chars):
 {description}
 
-Score this job's fit for the profile on a scale of 1–10 and respond ONLY with this JSON:
-{{"score": <int 1-10>, "reason": "<1–2 sentence explanation>", "key_requirements": ["<req1>", "<req2>", "<req3>"]}}
+Score this job's fit on a scale of 1-10 and respond ONLY with this JSON:
+{{"score": <int 1-10>, "reason": "<1-2 sentence explanation>", "key_requirements": ["<req1>", "<req2>", "<req3>"]}}
 """
 
 
-def rank_jobs(listings: list[JobListing], config: AppConfig) -> list[JobListing]:
-    """Score every listing and return them sorted descending by relevance_score."""
+def rank_jobs(
+    listings: list[JobListing],
+    config: AppConfig,
+    search: SearchConfig,
+) -> list[JobListing]:
+    """Score every listing, apply location tags/adjustments, and sort descending."""
     router = LLMRouter(config.llm)
     use_llm = router.cloud_available() or router.local_available()
 
     if not use_llm:
         logger.warning(
-            "No LLM provider available (set %s env var for cloud). "
-            "Falling back to keyword scoring.",
+            "No LLM provider available (set %s). Falling back to keyword scoring.",
             config.llm.cloud_api_key_env,
         )
 
     for listing in listings:
         try:
             if use_llm:
-                _score_with_llm(listing, config, router)
+                _score_with_llm(listing, search, router)
             else:
-                _score_with_keywords(listing, config)
+                _score_with_keywords(listing, search)
         except Exception as exc:
-            logger.warning("Scoring failed for '%s': %s. Using keyword fallback.", listing.title, exc)
-            _score_with_keywords(listing, config)
+            logger.warning(
+                "Scoring failed for '%s' @ %s: %s. Using keyword fallback.",
+                listing.title, listing.company, exc,
+            )
+            _score_with_keywords(listing, search)
+
+        _apply_location_tags(listing, search)
 
     listings.sort(key=lambda j: j.relevance_score, reverse=True)
     return listings
@@ -71,14 +84,15 @@ def rank_jobs(listings: list[JobListing], config: AppConfig) -> list[JobListing]
 # LLM scoring
 # ---------------------------------------------------------------------------
 
-def _score_with_llm(listing: JobListing, config: AppConfig, router: LLMRouter) -> None:
-    sc = config.search
+def _score_with_llm(listing: JobListing, search: SearchConfig, router: LLMRouter) -> None:
+    context = search.scoring_context or (
+        f"Target roles: {', '.join(search.titles)}. "
+        f"Preferred locations: {', '.join(search.locations)}. "
+        f"Experience level: {search.experience_level}."
+    )
+
     prompt = _SCORE_PROMPT_TEMPLATE.format(
-        titles=", ".join(sc.titles),
-        experience_level=sc.experience_level,
-        locations=", ".join(sc.locations),
-        remote_preference=sc.remote_preference,
-        keywords=", ".join(sc.keywords) if sc.keywords else "none",
+        scoring_context=context.strip(),
         title=listing.title,
         company=listing.company,
         location=listing.location,
@@ -95,7 +109,7 @@ def _score_with_llm(listing: JobListing, config: AppConfig, router: LLMRouter) -
     if data is None:
         raise ValueError(f"LLM returned non-JSON: {raw[:200]}")
 
-    score_int = int(data.get("score", 5))
+    score_int = max(1, min(10, int(data.get("score", 5))))
     listing.relevance_score = round(score_int / 10.0, 2)
     listing.score_reason = data.get("reason", "")
     reqs = data.get("key_requirements", [])
@@ -103,13 +117,10 @@ def _score_with_llm(listing: JobListing, config: AppConfig, router: LLMRouter) -
 
 
 def _parse_json(text: str) -> dict | None:
-    """Extract JSON from LLM output that may have surrounding text."""
-    # Try direct parse first
     try:
         return json.loads(text.strip())
     except json.JSONDecodeError:
         pass
-    # Find first {...} block
     match = re.search(r"\{.*\}", text, re.DOTALL)
     if match:
         try:
@@ -124,61 +135,110 @@ def _parse_json(text: str) -> dict | None:
 # ---------------------------------------------------------------------------
 
 _TITLE_SCORES: dict[str, float] = {
-    "senior product manager": 1.0,
-    "principal product manager": 1.0,
-    "senior program manager": 1.0,
-    "technical program manager": 0.95,
-    "senior technical program manager": 1.0,
-    "product manager": 0.85,
-    "program manager": 0.80,
-    "group product manager": 0.90,
-    "director of product": 0.75,
-    "vp of product": 0.65,
-    "associate product manager": 0.4,
+    "ai product manager": 1.0,
+    "senior ai product manager": 1.0,
+    "senior product manager": 0.95,
+    "principal product manager": 0.95,
+    "technical product manager": 0.90,
+    "senior technical program manager": 0.90,
+    "technical program manager": 0.85,
+    "senior program manager": 0.80,
+    "director of product management": 0.75,
+    "director of product": 0.70,
+    "product manager": 0.70,
+    "program manager": 0.65,
+    "group product manager": 0.85,
+    "vp of product": 0.55,
+    "associate product manager": 0.30,
+    # Library titles
+    "digital services manager": 0.80,
+    "technology director": 0.75,
+    "head of innovation": 0.75,
+    "library director": 0.70,
+    "digital initiatives": 0.70,
+    "it director": 0.60,
 }
 
 
-def _score_with_keywords(listing: JobListing, config: AppConfig) -> None:
+def _score_with_keywords(listing: JobListing, search: SearchConfig) -> None:
     title_lower = listing.title.lower()
     text_lower = (listing.title + " " + listing.description).lower()
 
-    # 1. Title match
-    title_score = 0.3  # default if no match
-    for pattern, s in _TITLE_SCORES.items():
-        if pattern in title_lower:
-            title_score = s
-            break
-    # Partial match on any target title
-    if title_score == 0.3:
-        for t in config.search.titles:
-            if t.lower() in title_lower:
-                title_score = 0.6
-                break
-
-    # 2. Keyword boost (up to +0.15)
-    kw_hits = sum(1 for kw in config.search.keywords if kw and kw.lower() in text_lower)
-    kw_score = min(kw_hits * 0.05, 0.15)
-
-    # 3. Location/remote bonus
-    loc_score = 0.0
-    loc_lower = listing.location.lower()
-    if "remote" in loc_lower or config.search.remote_preference == "remote":
-        loc_score = 0.1
-    elif any(l.lower() in loc_lower for l in config.search.locations):
-        loc_score = 0.05
-
-    # 4. Exclude keywords → disqualify
-    full_text = listing.title + " " + listing.description
-    for kw in config.search.exclude_keywords:
-        if kw and kw.lower() in full_text.lower():
+    # Disqualify on exclude keywords
+    for kw in search.exclude_keywords:
+        if kw and kw.lower() in text_lower:
             listing.relevance_score = 0.0
             listing.score_reason = f"Excluded: contains '{kw}'"
             return
 
+    # Title match score
+    title_score = 0.40  # default: some match
+    for pattern, s in _TITLE_SCORES.items():
+        if pattern in title_lower:
+            title_score = s
+            break
+    if title_score == 0.40:
+        for t in search.titles:
+            if t.lower() in title_lower:
+                title_score = 0.60
+                break
+
+    # Keyword boost (up to +0.15)
+    kw_hits = sum(1 for kw in search.keywords if kw and kw.lower() in text_lower)
+    kw_score = min(kw_hits * 0.05, 0.15)
+
+    # Location bonus
+    loc_score = 0.0
+    loc_lower = listing.location.lower()
+    if "remote" in loc_lower or search.remote_preference == "remote":
+        loc_score = 0.10
+    elif any(loc.lower() in loc_lower for loc in search.locations if loc.lower() != "remote"):
+        loc_score = 0.05
+
     raw = title_score + kw_score + loc_score
     listing.relevance_score = round(min(raw, 1.0), 2)
     listing.score_reason = (
-        f"Keyword match: title_score={title_score:.2f}, "
+        f"Keyword match: title={title_score:.2f}, "
         f"keyword_hits={kw_hits}, location_bonus={loc_score:.2f}"
     )
     listing.key_requirements = []
+
+
+# ---------------------------------------------------------------------------
+# Location tag + score adjustment
+# ---------------------------------------------------------------------------
+
+_NYC_PATTERNS = [
+    "new york, ny", "new york city", "nyc", "manhattan", "brooklyn",
+    "queens", "bronx", "staten island", "new york,", ", ny ",
+]
+_CT_FAIRFIELD_PATTERNS = [
+    "stamford", "norwalk", "westport", "greenwich", "bridgeport",
+    "fairfield", "darien", "new canaan", "wilton", "ridgefield",
+]
+
+
+def _apply_location_tags(listing: JobListing, search: SearchConfig) -> None:
+    loc_lower = listing.location.lower()
+
+    if "remote" in loc_lower:
+        listing.tags.append(TAG_REMOTE)
+        listing.relevance_score = min(listing.relevance_score + 0.05, 1.0)
+        return
+
+    if any(p in loc_lower for p in _CT_FAIRFIELD_PATTERNS):
+        listing.tags.append(TAG_CT_HYBRID)
+        return
+
+    if any(p in loc_lower for p in _NYC_PATTERNS):
+        company_lower = listing.company.lower()
+        is_big_tech = any(
+            bt.lower() in company_lower
+            for bt in search.nyc_big_tech_companies
+        )
+        if is_big_tech:
+            listing.tags.append(TAG_NYC_BIG_TECH)
+            # No score penalty — premium match despite commute
+        else:
+            listing.tags.append(TAG_NYC_COMMUTE)
+            listing.relevance_score = max(0.0, round(listing.relevance_score - 0.10, 2))
