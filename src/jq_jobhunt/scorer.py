@@ -1,7 +1,10 @@
 """Job scoring and ranking.
 
-Primary: LLM-based scoring via the LLM router (cloud by default).
+Primary: LLM-based scoring via the LLM router (local vLLM by default).
 Fallback: Keyword/heuristic scoring if LLM is unavailable or fails.
+
+Context limits: job descriptions are truncated to config.llm.local_description_chars
+before sending to local vLLM (default 3000 chars / ~750 tokens on a 32k-ctx server).
 
 Post-scoring: NYC location flagging — remote/CT-hybrid get a boost,
 NYC roles get tagged and lightly penalized (unless they're big-tech).
@@ -53,18 +56,29 @@ def rank_jobs(
 ) -> list[JobListing]:
     """Score every listing, apply location tags/adjustments, and sort descending."""
     router = LLMRouter(config.llm)
-    use_llm = router.cloud_available() or router.local_available()
+    # For scoring tasks, check whether the routed provider is actually reachable
+    scoring_provider = router.get_provider("scoring")
+    if scoring_provider == "local":
+        use_llm = router.local_available()
+        if not use_llm:
+            logger.warning(
+                "Local vLLM not reachable at %s. Falling back to keyword scoring.",
+                config.llm.local_url,
+            )
+    else:
+        use_llm = router.cloud_available()
+        if not use_llm:
+            logger.warning(
+                "No LLM provider available (set %s). Falling back to keyword scoring.",
+                config.llm.cloud_api_key_env,
+            )
 
-    if not use_llm:
-        logger.warning(
-            "No LLM provider available (set %s). Falling back to keyword scoring.",
-            config.llm.cloud_api_key_env,
-        )
+    desc_char_limit = config.llm.local_description_chars
 
     for listing in listings:
         try:
             if use_llm:
-                _score_with_llm(listing, search, router)
+                _score_with_llm(listing, search, router, desc_char_limit)
             else:
                 _score_with_keywords(listing, search)
         except Exception as exc:
@@ -84,19 +98,26 @@ def rank_jobs(
 # LLM scoring
 # ---------------------------------------------------------------------------
 
-def _score_with_llm(listing: JobListing, search: SearchConfig, router: LLMRouter) -> None:
+def _score_with_llm(
+    listing: JobListing,
+    search: SearchConfig,
+    router: LLMRouter,
+    desc_char_limit: int = 3000,
+) -> None:
     context = search.scoring_context or (
         f"Target roles: {', '.join(search.titles)}. "
         f"Preferred locations: {', '.join(search.locations)}. "
         f"Experience level: {search.experience_level}."
     )
 
+    desc = listing.description[:desc_char_limit] if listing.description else "(no description)"
+
     prompt = _SCORE_PROMPT_TEMPLATE.format(
         scoring_context=context.strip(),
         title=listing.title,
         company=listing.company,
         location=listing.location,
-        description=listing.description[:2000] if listing.description else "(no description)",
+        description=desc,
     )
 
     messages = [
@@ -104,10 +125,11 @@ def _score_with_llm(listing: JobListing, search: SearchConfig, router: LLMRouter
         {"role": "user", "content": prompt},
     ]
 
-    raw = router.complete("scoring", messages, max_tokens=256, temperature=0.0)
+    # Let the router use its own max_tokens default (local_max_tokens from config)
+    raw = router.complete("scoring", messages, temperature=0.0)
     data = _parse_json(raw)
     if data is None:
-        raise ValueError(f"LLM returned non-JSON: {raw[:200]}")
+        raise ValueError(f"LLM returned non-JSON: {raw[:300]}")
 
     score_int = max(1, min(10, int(data.get("score", 5))))
     listing.relevance_score = round(score_int / 10.0, 2)

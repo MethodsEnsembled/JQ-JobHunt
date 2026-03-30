@@ -45,16 +45,18 @@ class FiltersConfig:
 
 @dataclass
 class LLMConfig:
-    local_url: str = "http://localhost:8000/v1"
-    local_model: str = "meta-llama/Llama-3.1-8B-Instruct"
+    local_url: str = "http://127.0.0.1:8000/v1"
+    local_model: str = "vllm-local"
+    local_max_tokens: int = 400          # cap generation length for local tasks
+    local_description_chars: int = 3000  # truncate JD text before sending locally
     cloud_provider: str = "anthropic"
     cloud_api_key_env: str = "ANTHROPIC_API_KEY"
     cloud_model: str = "claude-haiku-4-5-20251001"
     cloud_base_url: str | None = None
     routing: dict[str, str] = field(default_factory=lambda: {
-        "scoring": "cloud",
-        "parsing": "cloud",
-        "extraction": "cloud",
+        "scoring": "local",
+        "parsing": "local",
+        "extraction": "local",
         "resume_tailoring": "cloud",
         "cover_letter": "cloud",
         "complex_reasoning": "cloud",
@@ -119,8 +121,10 @@ def load_config(path: Path | str = "config.yaml") -> AppConfig:
         "resume_tailoring": "cloud", "cover_letter": "cloud", "complex_reasoning": "cloud",
     }
     llm = LLMConfig(
-        local_url=llm_raw.get("local_url", "http://localhost:8000/v1"),
-        local_model=llm_raw.get("local_model", "meta-llama/Llama-3.1-8B-Instruct"),
+        local_url=llm_raw.get("local_url", "http://127.0.0.1:8000/v1"),
+        local_model=llm_raw.get("local_model", "vllm-local"),
+        local_max_tokens=llm_raw.get("local_max_tokens", 400),
+        local_description_chars=llm_raw.get("local_description_chars", 1500),
         cloud_provider=llm_raw.get("cloud_provider", "anthropic"),
         cloud_api_key_env=llm_raw.get("cloud_api_key_env", "ANTHROPIC_API_KEY"),
         cloud_model=llm_raw.get("cloud_model", "claude-haiku-4-5-20251001"),

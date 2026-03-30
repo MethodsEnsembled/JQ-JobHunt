@@ -44,21 +44,33 @@ def main() -> None:
     # LLM status
     from .llm_router import LLMRouter
     router = LLMRouter(config.llm)
-    cloud_ok = router.cloud_available()
     local_ok = router.local_available()
+    cloud_ok = router.cloud_available()
+    scoring_provider = router.get_provider("scoring")
 
-    if cloud_ok:
-        console.print(
-            f"LLM: [green]cloud[/green] "
-            f"({config.llm.cloud_provider} / {config.llm.cloud_model})"
-        )
-    elif local_ok:
-        console.print(f"LLM: [green]local vLLM[/green] ({config.llm.local_url})")
+    status_str = router.status()
+    if local_ok or cloud_ok:
+        console.print(f"LLM: [green]{status_str}[/green]")
     else:
+        console.print(f"LLM: [yellow]{status_str}[/yellow]")
+
+    # Show routing for key tasks
+    routing_display = ", ".join(
+        f"{task}→[cyan]{prov}[/cyan]"
+        for task, prov in config.llm.routing.items()
+        if task in ("scoring", "resume_tailoring")
+    )
+    console.print(f"Routing: {routing_display}")
+
+    if scoring_provider == "local" and not local_ok:
         console.print(
-            f"LLM: [yellow]unavailable[/yellow] "
-            f"(set [bold]{config.llm.cloud_api_key_env}[/bold] for cloud scoring) "
-            "— keyword fallback active"
+            f"  [yellow]Warning:[/yellow] scoring is routed to local but "
+            f"[bold]{config.llm.local_url}[/bold] is not reachable — keyword fallback active"
+        )
+    elif scoring_provider == "cloud" and not cloud_ok:
+        console.print(
+            f"  [yellow]Warning:[/yellow] scoring is routed to cloud but "
+            f"[bold]{config.llm.cloud_api_key_env}[/bold] is not set — keyword fallback active"
         )
 
     if not config.searches:

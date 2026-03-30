@@ -193,20 +193,28 @@ filters:
 # LLM routing
 # ---------------------------------------------------------------------------
 llm:
-  # Local vLLM (future — set routing values to "local" when your instance is running)
-  local_url: "http://localhost:8000/v1"
-  local_model: "meta-llama/Llama-3.1-8B-Instruct"
+  # --- Local vLLM (default for routine tasks) ---
+  # Running Qwen3-14B-AWQ on a single 3090. Keep context and generation modest.
+  local_url: "http://127.0.0.1:8000/v1"
+  local_model: "vllm-local"             # served-model-name as reported by /v1/models
+                                        # (underlying model: Qwen/Qwen3-14B-AWQ)
+  local_max_tokens: 400          # cap for local generation (scoring/parsing tasks)
+  local_description_chars: 3000  # truncate job descriptions before sending locally
+                                 # 3000 chars ~750 tokens; 32k ctx window has plenty of room
 
-  # Cloud provider (active)
+  # --- Cloud provider (fallback for heavy tasks) ---
   cloud_provider: "anthropic"
   cloud_api_key_env: "ANTHROPIC_API_KEY"
   cloud_model: "claude-haiku-4-5-20251001"
   cloud_base_url: null
 
+  # --- Routing ---
+  # local  = Qwen3-14B on your 3090 (fast, free, good enough for structured tasks)
+  # cloud  = Anthropic Haiku (higher quality, costs money, use for generation tasks)
   routing:
-    scoring: "cloud"
-    parsing: "cloud"
-    extraction: "cloud"
+    scoring: "local"
+    parsing: "local"
+    extraction: "local"
     resume_tailoring: "cloud"
     cover_letter: "cloud"
     complex_reasoning: "cloud"
