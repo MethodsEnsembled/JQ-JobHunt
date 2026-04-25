@@ -2,35 +2,228 @@
 # Edit this file to match your job search criteria and preferences.
 
 profile:
-  resume_path: resumes/base_resume.pdf   # path to your base resume
+  resume_path: resumes/base_resume.pdf
   name: ""
-  location: ""                           # e.g. "Seattle, WA" or "Remote"
+  current_title: "AI Product Manager"
+  current_company: "Amazon"
+  current_level: "L5"
+  location: "Westport, CT"
 
-search:
-  titles:                                # target job titles (any match triggers inclusion)
-    - "Software Engineer"
-    - "Senior Software Engineer"
-  keywords:                              # additional keywords to filter on
-    - ""
-  locations:                             # job locations to search (use "Remote" for remote roles)
-    - "Remote"
-  exclude_keywords:                      # roles containing these keywords will be skipped
-    - "C++ only"
-    - "clearance required"
-  sources:                               # job boards to query (TBD based on available integrations)
-    - linkedin
-    - indeed
+# Multiple independent searches. Each runs separately and shows its own proposals.
+searches:
+  # -------------------------------------------------------------------------
+  # Search 1: Main tech / AI PM search
+  # -------------------------------------------------------------------------
+  - name: tech_pm
+    label: "Tech / AI PM & TPM Roles"
 
+    titles:
+      - "AI Product Manager"
+      - "Senior Product Manager"
+      - "Technical Product Manager"
+      - "Technical Program Manager"
+      - "Senior Program Manager"
+      - "Program Manager"
+      - "Director of Product Management"
+
+    keywords:  # boost scoring for roles mentioning these
+      - "AI"
+      - "machine learning"
+      - "LLM"
+      - "generative AI"
+      - "product management"
+      - "roadmap"
+      - "supply chain"
+      - "e-commerce"
+      - "logistics"
+
+    # Locations in priority order:
+    #   1. Remote (highest priority)
+    #   2. Fairfield County CT hybrids (Stamford, Norwalk, Westport, Bridgeport, Greenwich)
+    #   3. NYC (deprioritized — flagged as "NYC commute required", except big-tech)
+    locations:
+      - "Remote"
+      - "Stamford, CT"
+      - "Norwalk, CT"
+      - "Westport, CT"
+      - "Greenwich, CT"
+      - "Bridgeport, CT"
+      - "New York, NY"
+
+    remote_preference: "remote"
+    experience_level: "senior"
+
+    exclude_keywords:
+      - "clearance required"
+      - "security clearance"
+      - "junior"
+      - "entry level"
+      - "associate product manager"
+
+    sources:
+      - indeed
+      - linkedin
+
+    # NYC big-tech companies: surface these as premium even though NYC commute required.
+    nyc_big_tech_companies:
+      - "Amazon"
+      - "Google"
+      - "Meta"
+      - "Apple"
+      - "Microsoft"
+      - "Netflix"
+      - "Salesforce"
+      - "Stripe"
+      - "Figma"
+      - "OpenAI"
+      - "Anthropic"
+      - "Databricks"
+
+    # Injected into LLM scoring prompt for context-aware evaluation.
+    scoring_context: |
+      Candidate: AI Product Manager at Amazon L5, ~5-10 years of product and program
+      management experience. Background includes multiple PM/program management roles at
+      Amazon and operational leadership at supply chain companies. Currently in Westport, CT.
+
+      Priorities (in order):
+      1. Remote roles — strongest preference
+      2. Hybrid roles in Fairfield County CT (Stamford, Norwalk, Westport, Greenwich, Bridgeport)
+      3. NYC roles — acceptable but flag as "NYC commute required" and apply mild score penalty
+         EXCEPTION: big-tech NYC roles (Amazon, Google, Meta, Apple, Microsoft, OpenAI, etc.)
+         should be surfaced as premium matches despite NYC location.
+
+      Target roles: AI PM, Senior PM, Technical PM, Technical Program Manager, Senior PM.
+      Ideal industries: AI/ML, supply chain tech, e-commerce, B2B SaaS.
+      Level target: L5 equivalent or L5-to-L6 stretch (Director of Product).
+
+    top_n: 2
+    lever_companies: []
+    greenhouse_companies: []
+
+  # -------------------------------------------------------------------------
+  # Search 2: Library / cultural institution roles (fun search)
+  # -------------------------------------------------------------------------
+  - name: library
+    label: "Library & Cultural Institution Roles"
+
+    # These are searched as job titles + the search_query_suffix below
+    titles:
+      - "Digital Services Manager"
+      - "Technology Director"
+      - "Head of Innovation"
+      - "Library Director"
+      - "Digital Initiatives Manager"
+      - "Technology Manager"
+      - "Director of Technology"
+      - "Innovation Manager"
+
+    # Appended to every title when querying job boards (e.g. "Technology Director library")
+    search_query_suffix: "library"
+
+    # Only keep results that mention at least one of these in title or description.
+    # Using specific phrases to avoid false positives from tech "library" (code library, etc.)
+    keywords_required:
+      - "public library"
+      - "library system"
+      - "library services"
+      - "academic library"
+      - "special library"
+      - "library director"
+      - "library technology"
+      - "library innovation"
+      - "library digital"
+
+    keywords:  # scoring boost
+      - "digital transformation"
+      - "community"
+      - "innovation"
+      - "technology"
+      - "digital services"
+      - "program management"
+      - "operations"
+
+    locations:
+      - "Westport, CT"
+      - "Stamford, CT"
+      - "Connecticut"
+      - "New York, NY"
+
+    remote_preference: "hybrid"
+    experience_level: "senior"
+    exclude_keywords: []
+    require_title_match: false  # library titles vary widely; rely on keywords_required
+
+    sources:
+      - indeed
+      - linkedin
+
+    nyc_big_tech_companies: []  # not relevant for library search
+
+    scoring_context: |
+      Candidate: Amazon L5 AI Product Manager with deep program management and operations
+      background from supply chain companies. Looking at library/cultural institution roles
+      as an interesting mission-driven alternative. Westport, CT resident.
+
+      Fit rationale: operational complexity of library systems, technology leadership,
+      community impact, program/project management of digital initiatives.
+
+      Target roles: Digital Services Manager, Technology Director, Head of Innovation,
+      Library Technology Manager at public library systems.
+
+      Specific interest: Westport Public Library, Ferguson Library (Stamford CT),
+      CT State Library, broader Fairfield County / CT library systems.
+
+      NYC library roles acceptable (close commute). Remote also fine.
+
+    top_n: 2
+    lever_companies: []
+    greenhouse_companies: []
+
+# ---------------------------------------------------------------------------
+# Filters (apply to all searches unless overridden per-search)
+# ---------------------------------------------------------------------------
 filters:
-  min_salary: null                       # e.g. 120000 (annual, USD); null to disable
-  max_applications_per_run: 10           # cap per run to avoid overwhelming the pipeline
-  require_easy_apply: false              # only include roles with one-click/easy apply
+  min_salary: null
+  max_applications_per_run: 30
+  require_easy_apply: false
+  hours_old: 168          # jobs posted within the last week
+  results_per_search: 15  # max results per title/source combination
 
+# ---------------------------------------------------------------------------
+# LLM routing
+# ---------------------------------------------------------------------------
+llm:
+  # --- Local vLLM (default for routine tasks) ---
+  # Running Qwen3-14B-AWQ on a single 3090. Keep context and generation modest.
+  local_url: "http://127.0.0.1:8000/v1"
+  local_model: "vllm-local"             # served-model-name as reported by /v1/models
+                                        # (underlying model: Qwen/Qwen3-14B-AWQ)
+  local_max_tokens: 400          # cap for local generation (scoring/parsing tasks)
+  local_description_chars: 3000  # truncate job descriptions before sending locally
+                                 # 3000 chars ~750 tokens; 32k ctx window has plenty of room
+
+  # --- Cloud provider (fallback for heavy tasks) ---
+  cloud_provider: "anthropic"
+  cloud_api_key_env: "ANTHROPIC_API_KEY"
+  cloud_model: "claude-haiku-4-5-20251001"
+  cloud_base_url: null
+
+  # --- Routing ---
+  # local  = Qwen3-14B on your 3090 (fast, free, good enough for structured tasks)
+  # cloud  = Anthropic Haiku (higher quality, costs money, use for generation tasks)
+  routing:
+    scoring: "local"
+    parsing: "local"
+    extraction: "local"
+    resume_tailoring: "cloud"
+    cover_letter: "cloud"
+    complex_reasoning: "cloud"
+
+# ---------------------------------------------------------------------------
 resume_tailoring:
   enabled: true
-  model: "claude-haiku-4-5-20251001"     # cheaper model for high-volume tailoring
-  max_changes: "moderate"                # conservative | moderate | aggressive
+  max_changes: "moderate"
 
 application:
-  auto_approve: false                    # NEVER set to true — always require human sign-off
-  dry_run: true                          # default to dry run; set false when ready to apply
+  auto_approve: false  # NEVER set to true
+  dry_run: true
